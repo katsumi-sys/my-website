@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>JUNOクリニック予約</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Babel -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans JP', sans-serif;
+            background-color: #f3f4f6;
+            color: #333;
+        }
+        /* スクロールバー非表示 */
+        .scrollbar-hide::-webkit-scrollbar {
+            display: none;
+        }
+        .scrollbar-hide {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        /* ストライプ背景（満席用） */
+        .bg-stripe-gray {
+            background-image: linear-gradient(45deg, #f3f4f6 25%, #e5e7eb 25%, #e5e7eb 50%, #f3f4f6 50%, #f3f4f6 75%, #e5e7eb 75%, #e5e7eb 100%);
+            background-size: 10px 10px;
+        }
+        /* タップハイライト無効化 */
+        * { -webkit-tap-highlight-color: transparent; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel" data-type="module">
+        import React, { useState, useEffect, useRef, useMemo } from 'https://esm.sh/react@18.2.0';
+        import { createRoot } from 'https://esm.sh/react-dom@18.2.0/client';
+        import { 
+            Send, User, MapPin, Calendar, Clock, Sparkles, ChevronRight, Menu, Phone, 
+            CheckCircle2, ClipboardList, ChevronLeft, AlertCircle, Gift, ChevronDown, 
+            ChevronUp, ArrowRight, ArrowDown 
+        } from 'https://esm.sh/lucide-react@0.292.0';
+
+        // --- データ定義 ---
+
+        const CLINIC_DATA = {
+            regions: ['関東', '北海道・東北', '中部', '近畿', '中国・四国', '九州・沖縄'],
+            bodyParts: [
+                { id: 'chin', name: 'アゴ下' }, { id: 'armpit_front', name: 'ワキ前' }, 
+                { id: 'armpit_back', name: 'ワキ後面' }, { id: 'upper_arm', name: '二の腕' },
+                { id: 'upper_stomach', name: '上腹部' }, { id: 'lower_stomach', name: '下腹部' },
+                { id: 'side_stomach', name: '側腹部' }, { id: 'back_upper', name: '背中上部' },
+                { id: 'back_scapula', name: '背中（肩甲骨下）' }, { id: 'waist', name: '腰回り' },
+                { id: 'under_buttock', name: 'お尻の下' }, { id: 'thigh_outer', name: '太もも外側' },
+                { id: 'thigh_inner', name: '太もも内側' }, { id: 'thigh_front', name: '太もも表' },
+                { id: 'thigh_back', name: '太もも裏' }, { id: 'calf', name: 'ふくらはぎ' },
+                { id: 'consult', name: 'まずは相談したい' },
+            ],
+            coupons: [
+                { id: 'diet_pill', title: '【無料】医療用痩せ薬1週間分', sub: '話題のGLP-1内服薬など', icon: '💊', color: 'from-amber-100 to-yellow-50' },
+                { id: 'botox', title: '【無料】シワ取り注射', sub: 'ボツリヌス（エラ・眉間など）', icon: '💉', color: 'from-purple-100 to-pink-50' },
+                { id: 'beauty_med', title: '【無料】美容内服薬10日分', sub: '美肌・美白セットプレゼント', icon: '✨', color: 'from-blue-100 to-cyan-50' },
+                { id: 'consult_day', title: '当日相談して決めたい', sub: 'カウンセリングで最適なものを', icon: '🤔', color: 'from-gray-100 to-gray-50' }
+            ],
+            // 簡易クリニックリスト（詳細省略）
+            clinics: {
+                '関東': [], // タブで管理
+                '北海道・東北': [{ name: '札幌院', access: '大通駅 徒歩1分' }, { name: '仙台院', access: '仙台駅 徒歩3分' }],
+                '中部': [{ name: '名古屋院', access: '名古屋駅 徒歩4分' }, { name: '新潟院', access: '新潟駅 徒歩5分' }],
+                '近畿': [{ name: '梅田院', access: '東梅田駅 徒歩1分' }, { name: '心斎橋院', access: '心斎橋駅 徒歩2分' }],
+                '中国・四国': [{ name: '広島院', access: '立町駅 徒歩2分' }, { name: '岡山院', access: '岡山駅 徒歩5分' }],
+                '九州・沖縄': [{ name: '天神南院', access: '天神南駅 すぐ' }, { name: '那覇院', access: 'おもろまち駅 徒歩10分' }]
+            }
+        };
+
+        const KANTO_TABS = {
+            '東京': [
+                { name: '新宿院', access: '新宿駅 徒歩5分' }, { name: '銀座院', access: '銀座駅 直結' },
+                { name: '渋谷院', access: '渋谷駅 徒歩6分' }, { name: '池袋院', access: '池袋駅 徒歩5分' },
+                { name: '表参道院', access: '表参道駅 徒歩1分' }
+            ],
+            '神奈川': [{ name: '横浜院', access: '横浜駅 徒歩3分' }, { name: '川崎院', access: '川崎駅 徒歩1分' }],
+            '埼玉': [{ name: '大宮院', access: '大宮駅 徒歩5分' }],
+            '千葉': [{ name: '千葉院', access: '千葉駅 徒歩6分' }, { name: '柏院', access: '柏駅 徒歩2分' }],
+            '北関東': [{ name: '宇都宮院', access: '宇都宮駅 徒歩2分' }, { name: '高崎院', access: '高崎駅 徒歩5分' }]
+        };
+
+        // --- ヘルパー関数 ---
+        const getRelativeDate = (offset) => {
+            const d = new Date();
+            d.setDate(d.getDate() + offset);
+            const weekDays = ['日', '月', '火', '水', '木', '金', '土'];
+            return {
+                full: `${d.getMonth() + 1}/${d.getDate()}(${weekDays[d.getDay()]})`,
+                short: `${d.getMonth() + 1}/${d.getDate()}`,
+                day: weekDays[d.getDay()],
+                obj: d
+            };
+        };
+
+        const pseudoRandom = (seed) => {
+            const x = Math.sin(seed) * 10000;
+            return x - Math.floor(x);
+        };
+
+        const generateCalendarData = () => {
+            const dates = [];
+            const times = [];
+            const today = new Date();
+            const weekDays = ['日', '月', '火', '水', '木', '金', '土'];
+
+            for (let h = 11; h < 20; h++) {
+                ['00', '30'].forEach(min => times.push(`${h}:${min}`));
+            }
+
+            for (let i = 1; i <= 14; i++) {
+                const d = new Date(today);
+                d.setDate(today.getDate() + i);
+                const dateStr = `${d.getMonth() + 1}/${d.getDate()}`;
+                const dayStr = weekDays[d.getDay()];
+                const fullDate = `${dateStr}(${dayStr})`;
+                
+                const daySlots = times.map((time, index) => {
+                    const seed = d.getTime() + index * 12345;
+                    const rand = pseudoRandom(seed);
+                    let isAvailable = true;
+                    let isRecommended = false; // おすすめフラグ
+                    const isWeekend = dayStr === '土' || dayStr === '日';
+                    
+                    // 時間帯によるおすすめ判定（16:00-19:00）
+                    const [h] = time.split(':').map(Number);
+                    if ((h >= 16 && h <= 18) || (h === 19 && time.includes('00'))) {
+                        isRecommended = true;
+                    }
+
+                    // ランダムな空き状況生成
+                    if (rand < 0.2) isAvailable = false; // 満席
+                    
+                    return { time, isAvailable, isRecommended, fullDateTime: `${fullDate} ${time}`, dateObj: d };
+                });
+
+                dates.push({ dateStr, dayStr, fullDate, slots: daySlots, dateObj: d });
+            }
+            return { dates, times };
+        };
+
+        // --- コンポーネント ---
+
+        const BodyMap = ({ selectedParts, togglePart }) => {
+            const [view, setView] = useState('front');
+            const getColor = (id) => selectedParts.includes(id) ? '#06C755' : '#E5E7EB';
+            const getStroke = (id) => selectedParts.includes(id) ? '#05b34d' : '#D1D5DB';
+            const getTextColor = (id) => selectedParts.includes(id) ? '#ffffff' : '#6B7280';
+
+            const pathStyle = (id) => ({
+                fill: getColor(id),
+                stroke: getStroke(id),
+                strokeWidth: "1.5",
+                cursor: "pointer",
+                transition: "all 0.3s ease"
+            });
+
+            const Label = ({ x, y, text, id }) => (
+                <text x={x} y={y} textAnchor="middle" dominantBaseline="middle" fontSize="9" fontWeight="bold" fill={getTextColor(id)} style={{ pointerEvents: 'none' }}>{text}</text>
+            );
+
+            return (
+                <div className="flex flex-col items-center w-full h-full">
+                    <div className="flex bg-gray-100 p-1 rounded-full mb-2 w-48 shadow-inner">
+                        <button onClick={() => setView('front')} className={`flex-1 py-1.5 text-xs font-bold rounded-full transition-all ${view === 'front' ? 'bg-white text-[#06C755] shadow-sm' : 'text-gray-400'}`}>正面</button>
+                        <button onClick={() => setView('back')} className={`flex-1 py-1.5 text-xs font-bold rounded-full transition-all ${view === 'back' ? 'bg-white text-[#06C755] shadow-sm' : 'text-gray-400'}`}>背面</button>
+                    </div>
+                    <div className="relative w-full h-[320px] flex justify-center">
+                        <svg viewBox="0 0 200 400" className="h-full drop-shadow-sm">
+                            {/* SVGパスデータは簡略化のため一部省略していますが、実際の実装では前回のパスを使用します */}
+                            {view === 'front' ? (
+                                <g>
+                                    <circle cx="100" cy="40" r="25" fill="#F3F4F6" stroke="#D1D5DB" strokeWidth="1.5" />
+                                    <path d="M85 55 Q100 70 115 55 L115 50 Q100 65 85 50 Z" style={pathStyle('chin')} onClick={() => togglePart('chin')} />
+                                    <Label x="100" y="58" text="アゴ下" id="chin" />
+                                    <path d="M65 75 L55 130 L75 130 L80 85 Z" style={pathStyle('upper_arm')} onClick={() => togglePart('upper_arm')} />
+                                    <path d="M135 75 L145 130 L125 130 L120 85 Z" style={pathStyle('upper_arm')} onClick={() => togglePart('upper_arm')} />
+                                    <Label x="145" y="105" text="二の腕" id="upper_arm" />
+                                    <path d="M80 75 L120 75 L115 110 L85 110 Z" style={pathStyle('upper_stomach')} onClick={() => togglePart('upper_stomach')} />
+                                    <Label x="100" y="92" text="上腹部" id="upper_stomach" />
+                                    <path d="M85 110 L115 110 L110 140 L90 140 Z" style={pathStyle('lower_stomach')} onClick={() => togglePart('lower_stomach')} />
+                                    <Label x="100" y="125" text="下腹部" id="lower_stomach" />
+                                    <path d="M90 140 L110 140 L105 200 L95 200 Z" style={pathStyle('thigh_front')} onClick={() => togglePart('thigh_front')} />
+                                    <Label x="100" y="170" text="太腿表" id="thigh_front" />
+                                    <path d="M80 140 L90 140 L95 200 L75 190 Z" style={pathStyle('thigh_outer')} onClick={() => togglePart('thigh_outer')} />
+                                    <path d="M120 140 L110 140 L105 200 L125 190 Z" style={pathStyle('thigh_outer')} onClick={() => togglePart('thigh_outer')} />
+                                    <Label x="125" y="165" text="太腿外" id="thigh_outer" />
+                                    <path d="M75 210 L95 210 L90 280 L80 280 Z" style={pathStyle('calf')} onClick={() => togglePart('calf')} />
+                                    <path d="M105 210 L125 210 L120 280 L110 280 Z" style={pathStyle('calf')} onClick={() => togglePart('calf')} />
+                                    <Label x="115" y="245" text="ふくら" id="calf" />
+                                </g>
+                            ) : (
+                                <g>
+                                    <circle cx="100" cy="40" r="25" fill="#F3F4F6" stroke="#D1D5DB" strokeWidth="1.5" />
+                                    <path d="M65 75 L55 130 L75 130 L80 85 Z" style={pathStyle('upper_arm')} onClick={() => togglePart('upper_arm')} />
+                                    <path d="M135 75 L145 130 L125 130 L120 85 Z" style={pathStyle('upper_arm')} onClick={() => togglePart('upper_arm')} />
+                                    <Label x="145" y="105" text="二の腕" id="upper_arm" />
+                                    <path d="M80 75 L120 75 L115 100 L85 100 Z" style={pathStyle('back_upper')} onClick={() => togglePart('back_upper')} />
+                                    <Label x="100" y="88" text="背中上" id="back_upper" />
+                                    <path d="M90 120 L110 120 L115 140 L85 140 Z" style={pathStyle('waist')} onClick={() => togglePart('waist')} />
+                                    <Label x="100" y="130" text="腰回り" id="waist" />
+                                    <path d="M80 160 L100 160 L95 170 L85 170 Z" style={pathStyle('under_buttock')} onClick={() => togglePart('under_buttock')} />
+                                    <path d="M120 160 L100 160 L105 170 L115 170 Z" style={pathStyle('under_buttock')} onClick={() => togglePart('under_buttock')} />
+                                    <Label x="120" y="165" text="尻下" id="under_buttock" />
+                                    <path d="M85 170 L115 170 L110 210 L90 210 Z" style={pathStyle('thigh_back')} onClick={() => togglePart('thigh_back')} />
+                                    <Label x="100" y="190" text="太腿裏" id="thigh_back" />
+                                    <path d="M75 215 L95 215 L90 280 L80 280 Z" style={pathStyle('calf')} onClick={() => togglePart('calf')} />
+                                    <path d="M105 215 L125 215 L120 280 L110 280 Z" style={pathStyle('calf')} onClick={() => togglePart('calf')} />
+                                    <Label x="115" y="245" text="ふくら" id="calf" />
+                                </g>
+                            )}
+                        </svg>
+                    </div>
+                </div>
+            );
+        };
+
+        // --- メインアプリ ---
+        function App() {
+            const [messages, setMessages] = useState([
+                { id: 1, sender: 'bot', text: 'こんにちは！JUNOクリニックです🌸\n\n本日は「スルリム」のカウンセリング申し込みですね。\nまずはお客様のご希望のエリアを教えていただけますか？😌', timestamp: '10:00', type: 'text' }
+            ]);
+            const [currentStep, setCurrentStep] = useState(0);
+            const [bookingData, setBookingData] = useState({ region: '', clinic: '', selectedParts: [], selectedCoupon: '', timePreference: '', selectedSlot: '' });
+            const [selectedSlots, setSelectedSlots] = useState([]);
+            const [tempSelectedParts, setTempSelectedParts] = useState([]);
+            const [isTyping, setIsTyping] = useState(false);
+            const [activeKantoTab, setActiveKantoTab] = useState('東京');
+            
+            const messagesEndRef = useRef(null);
+            const calendarData = useMemo(() => generateCalendarData(), []);
+
+            useEffect(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), [messages, isTyping]);
+
+            // 進捗バー計算
+            const progress = useMemo(() => {
+                if (currentStep === 99) return 100;
+                const steps = [0, 1, 2, 3, 4, 5, 10, 6];
+                return Math.min(100, Math.max(5, ((steps.indexOf(currentStep) + 1) / 7) * 100));
+            }, [currentStep]);
+
+            const handleBack = () => {
+                if (currentStep === 0) return;
+                let prevStep = currentStep - 1;
+                if (currentStep === 6) prevStep = bookingData.selectedSlot === '日時選択済み' ? 10 : 5;
+                if (currentStep === 10) prevStep = 5;
+                
+                setCurrentStep(prevStep);
+                setMessages(prev => {
+                    const newMsgs = [...prev];
+                    while (newMsgs.length > 0 && newMsgs[newMsgs.length - 1].sender === 'bot') newMsgs.pop();
+                    while (newMsgs.length > 0 && newMsgs[newMsgs.length - 1].sender === 'user') newMsgs.pop();
+                    return newMsgs;
+                });
+                setIsTyping(false);
+            };
+
+            const addMessage = (text, type = 'text') => {
+                const now = new Date();
+                const time = `${now.getHours()}:${now.getMinutes().toString().padStart(2, '0')}`;
+                setMessages(prev => [...prev, { id: Date.now(), sender: 'user', text, timestamp: time, isRead: true, type }]);
+            };
+
+            const botResponse = (text, nextStep, customType = 'text') => {
+                const now = new Date();
+                const time = `${now.getHours()}:${now.getMinutes().toString().padStart(2, '0')}`;
+                setTimeout(() => {
+                    setIsTyping(false);
+                    setMessages(prev => [...prev, { id: Date.now() + 1, sender: 'bot', text, timestamp: time, type: customType }]);
+                    setCurrentStep(nextStep);
+                }, 800 + Math.random() * 500);
+            };
+
+            const handleSelection = (value, step) => {
+                if (step !== 'confirm') addMessage(value);
+                setBookingData(prev => ({ ...prev, [step]: value }));
+                setIsTyping(true);
+                
+                let nextMsg = '', nextStep = currentStep + 1, type = 'text';
+                
+                if (step === 'region') {
+                    nextMsg = `${value}ですね！どちらの院にご来院予定ですか？🏥`;
+                } else if (step === 'clinic') {
+                    nextMsg = `${value}ですね！\n気になる部位をボディマップから選んでください✨（複数選択OK）`;
+                } else if (step === 'selectedCoupon') {
+                    nextMsg = `【${value}】ですね！\nカウンセリング希望日時はいつ頃がよろしいでしょうか？📅`;
+                    nextStep = 4;
+                } else if (step === 'timePreference') {
+                    nextMsg = `「${value}」ですね。確認してまいります👩‍💻\n...直近でご案内しやすい枠はこちらです💁‍♀️`;
+                    type = 'slots';
+                    nextStep = 5;
+                } else if (step === 'selectedSlot') {
+                    if (value === 'その他の日時') {
+                        nextMsg = '承知いたしました。\nカレンダーからご希望の日時を【3つまで】選んでください📅\n\n白いボタンが空き枠です✨';
+                        nextStep = 10;
+                    } else {
+                        setSelectedSlots([{ fullDateTime: value, rank: 1 }]);
+                        nextMsg = `【${value}】を第1希望として承りました✨\n念のため、あと2つ候補を選んでいただけますか？`;
+                        nextStep = 10;
+                    }
+                } else if (step === 'confirm') {
+                    nextMsg = `お申し込みありがとうございます🎉\n確定次第、ご連絡させていただきます！`;
+                    nextStep = 99;
+                }
+                botResponse(nextMsg, nextStep, type);
+            };
+
+            const handleBodyPartsSubmit = () => {
+                if (tempSelectedParts.length === 0) return;
+                const text = tempSelectedParts.map(id => CLINIC_DATA.bodyParts.find(p=>p.id===id)?.name).join('、');
+                addMessage(text);
+                setBookingData(prev => ({ ...prev, selectedParts: tempSelectedParts }));
+                setIsTyping(true);
+                botResponse(`承知いたしました😌\n今なら2週間以内の来院で特典があります🎁\nお好きなものを1つお選びください✨`, 3);
+            };
+
+            const handleCalendarSubmit = () => {
+                const text = selectedSlots.map((s, i) => `【第${i+1}希望】${s.fullDateTime}`).join('\n');
+                addMessage(text);
+                setBookingData(prev => ({ ...prev, selectedSlot: '日時選択済み' }));
+                setIsTyping(true);
+                botResponse(`ご希望日時を確認しました！\n最後に申し込み内容の確認をお願いします📝`, 6);
+            };
+
+            const renderOptions = () => {
+                if (isTyping || currentStep === 99) return null;
+                
+                const containerClass = "bg-white border-t border-gray-100 flex flex-col justify-end shadow-[0_-5px_20px_rgba(0,0,0,0.05)] transition-all duration-300";
+                
+                return (
+                    <div className={containerClass}>
+                        {currentStep > 0 && (
+                            <div className="w-full px-2 pt-2 pb-1 flex justify-start border-b border-gray-50">
+                                <button onClick={handleBack} className="flex items-center text-gray-500 text-xs font-bold px-2 py-1.5 rounded-lg hover:bg-gray-100 active:scale-95 transition-all">
+                                    <ChevronLeft className="w-4 h-4 mr-0.5" />戻る
+                                </button>
+                            </div>
+                        )}
+                        
+                        {/* Region */}
+                        {currentStep === 0 && (
+                            <div className="flex flex-wrap gap-2 p-3 justify-center pb-6">
+                                {CLINIC_DATA.regions.map(r => (
+                                    <button key={r} onClick={() => handleSelection(r, 'region')} className="px-5 py-3 bg-white text-[#06C755] border border-[#06C755] rounded-xl text-sm font-bold shadow-sm active:bg-[#06C755] active:text-white w-[45%]">
+                                        {r}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+
+                        {/* Clinic (Tab for Kanto) */}
+                        {currentStep === 1 && bookingData.region === '関東' && (
+                            <div className="pb-4 h-[350px] flex flex-col">
+                                <div className="flex overflow-x-auto border-b border-gray-100 p-2 scrollbar-hide">
+                                    {Object.keys(KANTO_TABS).map(tab => (
+                                        <button key={tab} onClick={() => setActiveKantoTab(tab)} className={`px-4 py-2 mx-1 rounded-full text-xs font-bold whitespace-nowrap ${activeKantoTab === tab ? 'bg-[#06C755] text-white' : 'bg-gray-100 text-gray-500'}`}>{tab}</button>
+                                    ))}
+                                </div>
+                                <div className="flex-1 p-3 overflow-y-auto grid grid-cols-2 gap-3 pb-8">
+                                    {KANTO_TABS[activeKantoTab].map((c, i) => (
+                                        <button key={i} onClick={() => handleSelection(c.name, 'clinic')} className="py-3 bg-white text-[#06C755] border border-[#06C755] rounded-xl text-sm font-bold flex flex-col items-center justify-center gap-1 active:bg-green-50">
+                                            <span>{c.name}</span>
+                                            <span className="text-[10px] bg-green-50 px-1.5 rounded text-green-600 font-normal">{c.access}</span>
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Clinic (Other) */}
+                        {currentStep === 1 && bookingData.region !== '関東' && (
+                            <div className="p-3 pb-6 max-h-[350px] overflow-y-auto grid grid-cols-2 gap-3">
+                                {(CLINIC_DATA.clinics[bookingData.region] || []).map((c, i) => (
+                                    <button key={i} onClick={() => handleSelection(c.name, 'clinic')} className="py-3 bg-white text-[#06C755] border border-[#06C755] rounded-xl text-sm font-bold flex flex-col items-center justify-center gap-1 active:bg-green-50">
+                                        <span>{c.name}</span>
+                                        <span className="text-[10px] bg-green-50 px-1.5 rounded text-green-600 font-normal">{c.access}</span>
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+
+                        {/* Body Parts */}
+                        {currentStep === 2 && (
+                            <div className="pb-4 pt-2 h-[450px] flex flex-col">
+                                <BodyMap selectedParts={tempSelectedParts} togglePart={(id) => setTempSelectedParts(prev => prev.includes(id) ? prev.filter(p=>p!==id) : [...prev, id])} />
+                                <div className="px-4 py-2 border-t border-gray-100 flex flex-col gap-2">
+                                    <button onClick={handleBodyPartsSubmit} disabled={tempSelectedParts.length===0} className={`w-full py-3.5 rounded-xl font-bold text-white shadow-md ${tempSelectedParts.length>0 ? 'bg-[#06C755]' : 'bg-gray-300'}`}>
+                                        部位を決定 ({tempSelectedParts.length})
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Coupon */}
+                        {currentStep === 3 && (
+                            <div className="px-3 pb-6 pt-2">
+                                <div className="bg-gradient-to-r from-amber-100 to-yellow-50 text-amber-800 text-xs font-bold px-3 py-1.5 rounded-t-xl flex items-center justify-center gap-2 border-b border-amber-200">
+                                    <Gift className="w-4 h-4" /> 本日から2週間以内の来院限定🎁
+                                </div>
+                                <div className="bg-amber-50/30 p-2 rounded-b-xl border border-amber-100 border-t-0 space-y-2">
+                                    {CLINIC_DATA.coupons.map(c => (
+                                        <button key={c.id} onClick={() => handleSelection(c.title.replace('【無料】',''), 'selectedCoupon')} className="w-full flex items-center p-3 rounded-xl border border-amber-200 bg-white active:scale-[0.98]">
+                                            <div className="w-10 h-10 rounded-full bg-white flex items-center justify-center text-xl shadow-sm mr-3 border border-gray-100">{c.icon}</div>
+                                            <div className="flex-1 text-left"><div className="font-bold text-sm text-gray-800">{c.title}</div><div className="text-[10px] text-gray-500 font-bold">{c.sub}</div></div>
+                                            <ChevronRight className="w-4 h-4 text-gray-400" />
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Time Pref */}
+                        {currentStep === 4 && (
+                            <div className="flex overflow-x-auto gap-3 pb-4 px-3 scrollbar-hide pt-2">
+                                {['平日 18時以降', '土日祝（終日）', '最短・早め希望', 'いつでも可'].map(opt => (
+                                    <button key={opt} onClick={() => handleSelection(opt, 'timePreference')} className="flex-shrink-0 px-4 py-3.5 bg-white text-[#06C755] border border-[#06C755] rounded-xl text-sm font-bold shadow-sm whitespace-nowrap">{opt}</button>
+                                ))}
+                            </div>
+                        )}
+
+                        {/* Slot Select (Recommend) */}
+                        {currentStep === 5 && (
+                            <div className="p-3 pb-6">
+                                <div className="space-y-3">
+                                    <div className="flex items-center text-[#06C755] font-bold pb-2 border-b border-gray-100"><Sparkles className="w-4 h-4 mr-1.5 fill-current" /><span>おすすめの空き枠</span></div>
+                                    <div className="grid gap-2.5">
+                                        {[{ date: getRelativeDate(1).full, time: '14:00' }, { date: getRelativeDate(3).full, time: '18:30' }].map((s, i) => (
+                                            <button key={i} onClick={() => handleSelection(`${s.date} ${s.time}`, 'selectedSlot')} className="flex items-center justify-between p-3.5 rounded-xl border border-gray-200 bg-gray-50 active:bg-green-50 text-left">
+                                                <div><div className="font-bold text-gray-800 text-[15px]">{s.date}</div><div className="text-xs text-gray-500 font-medium flex items-center mt-1"><Clock className="w-3 h-3 mr-1" /> {s.time}</div></div>
+                                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-100 text-orange-600">◎</span>
+                                            </button>
+                                        ))}
+                                        <button onClick={() => handleSelection('その他の日時', 'selectedSlot')} className="flex items-center justify-center p-3.5 rounded-xl border border-dashed border-gray-300 text-gray-500 font-medium active:bg-gray-50"><Calendar className="w-5 h-5 mr-2" />他の日時・カレンダーから選ぶ</button>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Matrix Calendar (New Design) */}
+                        {currentStep === 10 && (
+                            <div className="bg-white pb-4 pt-0 h-[55vh] flex flex-col relative">
+                                <div className="bg-[#06C755]/10 p-2 border-b border-[#06C755]/20 flex items-center justify-between px-4 sticky top-0 z-40 shadow-sm">
+                                    <span className="text-xs font-bold text-[#06C755]">{selectedSlots.length === 3 ? '完了！下のボタンへ' : `あと${3-selectedSlots.length}つ選択`}</span>
+                                    <div className="flex gap-1">{[1,2,3].map(n => <div key={n} className={`w-8 h-1.5 rounded-full transition-all ${selectedSlots.length>=n ? 'bg-[#06C755]' : 'bg-gray-300'}`}></div>)}</div>
+                                </div>
+                                <div className="flex-1 overflow-auto relative">
+                                    <div className="flex">
+                                        <div className="sticky left-0 z-20 bg-white border-r border-gray-100 shadow-sm">
+                                            <div className="h-8 bg-gray-50 border-b border-gray-200 sticky top-0 z-30"></div>
+                                            {calendarData.times.map((t, i) => (
+                                                <div key={i} className="h-12 flex items-center justify-center px-2 text-[10px] font-bold border-b border-gray-100 text-gray-400">{t}</div>
+                                            ))}
+                                        </div>
+                                        <div className="flex">
+                                            {calendarData.dates.map((d, di) => (
+                                                <div key={di} className="w-16 flex-shrink-0 border-r border-gray-50">
+                                                    <div className="h-8 flex flex-col items-center justify-center bg-gray-50 border-b border-gray-200 sticky top-0 z-10 text-[10px] font-bold">
+                                                        <span className={d.dayStr==='土'?'text-blue-600':d.dayStr==='日'?'text-red-600':'text-gray-700'}>{d.dateStr.split('/')[1]}</span>
+                                                        <span className="text-[8px] text-gray-400">{d.dayStr}</span>
+                                                    </div>
+                                                    {d.slots.map((s, ti) => {
+                                                        const isSel = selectedSlots.find(sl => sl.fullDateTime === s.fullDateTime);
+                                                        const rank = isSel ? selectedSlots.indexOf(isSel) + 1 : null;
+                                                        
+                                                        return (
+                                                            <div key={ti} className="h-12 border-b border-gray-100 p-1 flex items-center justify-center">
+                                                                {s.isAvailable ? (
+                                                                    <button 
+                                                                        onClick={() => setSelectedSlots(prev => prev.find(p=>p.fullDateTime===s.fullDateTime) ? prev.filter(p=>p.fullDateTime!==s.fullDateTime) : prev.length<3 ? [...prev, {fullDateTime: s.fullDateTime}] : prev)}
+                                                                        className={`w-full h-full rounded-md shadow-sm transition-all flex items-center justify-center relative
+                                                                            ${rank ? 'bg-[#06C755] text-white' : s.isRecommended ? 'bg-white border-2 border-orange-200' : 'bg-white border border-gray-200'}
+                                                                            active:scale-95
+                                                                        `}
+                                                                    >
+                                                                        {rank ? <span className="font-bold text-lg">{rank}</span> : s.isRecommended && <span className="absolute -top-1 -right-1 w-2 h-2 bg-orange-400 rounded-full"></span>}
+                                                                    </button>
+                                                                ) : (
+                                                                    <div className="w-full h-full bg-stripe-gray rounded-md opacity-50"></div>
+                                                                )}
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                    <div className="absolute right-4 bottom-20 bg-black/60 text-white text-[10px] px-2 py-1 rounded-full animate-pulse flex items-center gap-1 pointer-events-none z-50"><ArrowRight className="w-3 h-3" /><ArrowDown className="w-3 h-3" /></div>
+                                </div>
+                                <div className="p-3 border-t border-gray-100 bg-white z-30 shadow-lg">
+                                    <button onClick={handleCalendarSubmit} disabled={selectedSlots.length<3} className={`w-full py-3.5 rounded-xl font-bold text-white shadow-md ${selectedSlots.length===3 ? 'bg-[#06C755]' : 'bg-gray-300'}`}>
+                                        {selectedSlots.length===3 ? '確認画面へ進む' : `あと${3-selectedSlots.length}つ選択してください`}
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Confirm */}
+                        {currentStep === 6 && (
+                            <div className="px-4 pb-6 pt-2">
+                                <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-4 mb-3 text-sm space-y-3">
+                                    <div className="flex items-center gap-2 border-b border-gray-100 pb-2"><ClipboardList className="w-5 h-5 text-[#06C755]" /><h3 className="font-bold text-gray-700">内容確認</h3></div>
+                                    <div className="flex justify-between"><span className="text-gray-400 font-bold">院</span><span>{bookingData.region} {bookingData.clinic}</span></div>
+                                    <div className="flex justify-between"><span className="text-gray-400 font-bold">部位</span><div className="text-right flex flex-wrap justify-end gap-1">{bookingData.selectedParts.map(id => <span key={id} className="bg-green-50 text-[#06C755] px-1.5 rounded text-xs">{CLINIC_DATA.bodyParts.find(p=>p.id===id)?.name}</span>)}</div></div>
+                                    <div className="flex justify-between bg-amber-50 p-2 rounded"><span className="text-amber-600 font-bold flex gap-1"><Gift className="w-3 h-3" />特典</span><span className="text-amber-700 font-bold">{bookingData.selectedCoupon}</span></div>
+                                    <div className="pt-2 border-t border-dashed">
+                                        <span className="text-gray-400 font-bold mb-1 block">日時</span>
+                                        <div className="space-y-1">{selectedSlots.map((s,i)=><div key={i} className="flex justify-between bg-gray-50 px-2 py-1 rounded"><span className="text-[10px] bg-white border border-[#06C755] text-[#06C755] px-1 rounded">第{i+1}</span><span>{s.fullDateTime}</span></div>)}</div>
+                                    </div>
+                                </div>
+                                <button onClick={() => handleSelection('予約を申し込む', 'confirm')} className="w-full py-4 bg-[#06C755] text-white font-bold rounded-2xl shadow-lg flex justify-center gap-2"><CheckCircle2 className="w-6 h-6" />予約を申し込む</button>
+                            </div>
+                        )}
+                    </div>
+                );
+            };
+
+            return (
+                <div className="flex flex-col h-screen w-full max-w-md mx-auto bg-slate-200 shadow-2xl relative font-sans text-gray-800">
+                    <div className="bg-[#242d36] sticky top-0 z-50 text-white px-4 py-3 flex items-center shadow-sm">
+                        <div className="flex-1 flex justify-center items-center gap-2"><div className="w-6 h-6 bg-pink-50 rounded-full flex items-center justify-center border border-white overflow-hidden"><span className="text-xs">👩‍⚕️</span></div><h1 className="text-sm font-bold tracking-wide">JUNOクリニック 相談窓口</h1></div>
+                        <Menu className="w-6 h-6 opacity-80" />
+                    </div>
+                    {currentStep !== 99 && <div className="w-full h-1 bg-[#1a2129]"><div className="h-full bg-[#06C755] transition-all duration-500 ease-out" style={{ width: `${progress}%` }} /></div>}
+                    
+                    <div className="flex-1 overflow-y-auto p-4 space-y-5 bg-[#7292b6] bg-opacity-90">
+                        {messages.map(msg => (
+                            <div key={msg.id} className={`flex ${msg.sender === 'user' ? 'justify-end' : 'justify-start'} items-end`}>
+                                {msg.sender === 'bot' && <div className="w-9 h-9 rounded-full bg-pink-50 flex-shrink-0 flex items-center justify-center border border-gray-300 mr-2 shadow-sm"><span className="text-xl">👩‍⚕️</span></div>}
+                                <div className={`max-w-[85%] p-3.5 rounded-2xl text-[14px] shadow-sm whitespace-pre-wrap ${msg.sender === 'user' ? 'bg-[#8DE055] text-black rounded-tr-none' : 'bg-white text-gray-800 rounded-tl-none'}`}>{msg.text}</div>
+                            </div>
+                        ))}
+                        {isTyping && <div className="flex items-end"><div className="w-9 h-9 rounded-full bg-pink-50 flex items-center justify-center border border-gray-300 mr-2 shadow-sm"><span className="text-xl">👩‍⚕️</span></div><div className="bg-white px-4 py-3 rounded-2xl rounded-tl-none shadow-sm"><div className="flex space-x-1.5 h-2 items-center"><div className="w-1.5 h-1.5 bg-gray-400 rounded-full animate-bounce"></div><div className="w-1.5 h-1.5 bg-gray-400 rounded-full animate-bounce delay-150"></div><div className="w-1.5 h-1.5 bg-gray-400 rounded-full animate-bounce delay-300"></div></div></div></div>}
+                        <div ref={messagesEndRef} />
+                    </div>
+                    {renderOptions()}
+                </div>
+            );
+        }
+
+        const root = createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
